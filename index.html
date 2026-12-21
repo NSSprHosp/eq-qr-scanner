@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f766e">
-  <title>สแกน QR Code ครุภัณฑ์ | หอผู้ป่วยศัลยกรรมเฉพาะทาง</title>
+  <title>ระบบทะเบียนครุภัณฑ์ | หอผู้ป่วยศัลยกรรมเฉพาะทาง</title>
   <style>
     :root {
       --primary: #0f766e;
@@ -20,10 +20,68 @@
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      min-height: 100dvh;
+    }
+    .hidden { display: none !important; }
+
+    /* Full-screen persistent Google Apps Script frame */
+    #appFrame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: var(--bg);
+      z-index: 1;
+    }
+
+    /* Boot loading cover */
+    #bootCover {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 24px;
+      text-align: center;
+    }
+    .spinner {
+      width: 30px;
+      height: 30px;
+      border: 3px solid #cbd5e1;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .boot-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .boot-sub {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    /* Kept-alive QR scanner overlay */
+    #scannerOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
     }
     .topbar {
       position: sticky;
@@ -38,9 +96,7 @@
       gap: 10px;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
     }
-    .brand {
-      min-width: 0;
-    }
+    .brand { min-width: 0; }
     .brand h1 {
       margin: 0;
       font-size: 1rem;
@@ -54,9 +110,12 @@
     }
     .back-btn {
       flex-shrink: 0;
-      text-decoration: none;
+      appearance: none;
+      border: 0;
+      cursor: pointer;
       color: #0f766e;
       background: #ffffff;
+      font-family: inherit;
       font-size: 0.82rem;
       font-weight: 700;
       padding: 7px 12px;
@@ -64,6 +123,7 @@
       white-space: nowrap;
     }
     .container {
+      width: 100%;
       max-width: 520px;
       margin: 0 auto;
       padding: 16px 14px 32px;
@@ -81,12 +141,11 @@
       flex-direction: column;
       gap: 12px;
     }
-    .hidden { display: none !important; }
     .stage {
       position: relative;
       width: 100%;
       aspect-ratio: 3 / 4;
-      max-height: 62dvh;
+      max-height: 58dvh;
       border-radius: 16px;
       overflow: hidden;
       background: #0f172a;
@@ -249,55 +308,69 @@
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>สแกน QR Code ครุภัณฑ์</h1>
-      <p>หอผู้ป่วยศัลยกรรมเฉพาะทาง</p>
-    </div>
-    <a class="back-btn" id="backLink" href="#">← กลับหน้าทะเบียน</a>
-  </header>
+  <iframe
+    id="appFrame"
+    title="ระบบทะเบียนครุภัณฑ์"
+    allow="clipboard-read; clipboard-write; fullscreen"
+  ></iframe>
 
-  <main class="container">
-    <section class="card">
-      <div class="result-banner hidden" id="resultBanner" aria-live="polite"></div>
+  <div id="bootCover" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="boot-title">กำลังเปิดระบบทะเบียนครุภัณฑ์...</div>
+    <div class="boot-sub">หอผู้ป่วยศัลยกรรมเฉพาะทาง</div>
+  </div>
 
-      <div class="stage hidden" id="stage">
-        <video id="video" playsinline autoplay muted></video>
-        <div class="frame" aria-hidden="true">
-          <span class="corner tl"></span>
-          <span class="corner tr"></span>
-          <span class="corner bl"></span>
-          <span class="corner br"></span>
-          <div class="scan-line"></div>
+  <div id="scannerOverlay" class="hidden" role="dialog" aria-modal="true" aria-label="สแกน QR Code ครุภัณฑ์">
+    <header class="topbar">
+      <div class="brand">
+        <h1>สแกน QR Code ครุภัณฑ์</h1>
+        <p>หอผู้ป่วยศัลยกรรมเฉพาะทาง</p>
+      </div>
+      <button type="button" class="back-btn" id="closeScannerBtn">← กลับหน้าทะเบียน</button>
+    </header>
+
+    <main class="container">
+      <section class="card">
+        <div class="result-banner hidden" id="resultBanner" aria-live="polite"></div>
+
+        <div class="stage hidden" id="stage">
+          <video id="video" playsinline autoplay muted></video>
+          <div class="frame" aria-hidden="true">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+            <div class="scan-line"></div>
+          </div>
+          <div class="status-pill" id="statusPill">กำลังเปิดกล้อง...</div>
         </div>
-        <div class="status-pill" id="statusPill">กำลังเปิดกล้อง...</div>
-      </div>
 
-      <div class="cam-controls hidden" id="camControls">
-        <button type="button" class="btn btn-secondary btn-sm hidden" id="switchCamBtn">สลับกล้อง</button>
-        <button type="button" class="btn btn-secondary btn-sm hidden" id="torchBtn">ไฟฉาย</button>
-      </div>
+        <div class="cam-controls hidden" id="camControls">
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="switchCamBtn">สลับกล้อง</button>
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="torchBtn">ไฟฉาย</button>
+        </div>
 
-      <div class="perm-box hidden" id="permBox" aria-live="polite">
-        <h2 class="perm-title" id="permTitle">ยังไม่ได้อนุญาตการเข้าถึงกล้อง</h2>
-        <p class="perm-desc" id="permDesc">กดปุ่มด้านล่างเพื่อให้เบราว์เซอร์ขออนุญาตเปิดกล้องสำหรับสแกน QR Code ครุภัณฑ์</p>
-        <button type="button" class="btn btn-primary btn-full" id="requestPermBtn">อนุญาตและเปิดกล้อง</button>
-      </div>
+        <div class="perm-box hidden" id="permBox" aria-live="polite">
+          <h2 class="perm-title" id="permTitle">ยังไม่ได้อนุญาตการเข้าถึงกล้อง</h2>
+          <p class="perm-desc" id="permDesc">กดปุ่มด้านล่างเพื่อให้เบราว์เซอร์ขออนุญาตเปิดกล้อง (ขออนุญาตเพียงครั้งแรกครั้งเดียวต่อการเปิดระบบ)</p>
+          <button type="button" class="btn btn-primary btn-full" id="requestPermBtn">อนุญาตและเปิดกล้อง</button>
+        </div>
 
-      <div class="divider">หรือเลือกสแกนจากรูปภาพ</div>
+        <div class="divider">หรือเลือกสแกนจากรูปภาพ</div>
 
-      <label for="fileInput" class="btn btn-secondary btn-full">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-          <circle cx="12" cy="13" r="4"></circle>
-        </svg>
-        <span>ถ่ายรูป / เลือกรูป QR Code</span>
-      </label>
-      <input type="file" id="fileInput" accept="image/*" class="hidden">
+        <label for="fileInput" class="btn btn-secondary btn-full">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          <span>ถ่ายรูป / เลือกรูป QR Code</span>
+        </label>
+        <input type="file" id="fileInput" accept="image/*" class="hidden">
 
-      <p class="helper">เมื่อสแกนพบ QR Code ระบบจะพากลับไปยังหน้าข้อมูลและประวัติครุภัณฑ์โดยอัตโนมัติ</p>
-    </section>
-  </main>
+        <p class="helper">อนุญาตกล้องเพียงครั้งแรกครั้งเดียว ตราบใดที่ยังไม่ปิดหน้านี้สามารถกดสแกนซ้ำได้ทันทีโดยไม่ขอสิทธิ์ใหม่</p>
+      </section>
+    </main>
+  </div>
 
   <script>
 (function webpackUniversalModuleDefinition(root, factory) {
@@ -10410,15 +10483,33 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       const DEFAULT_APP_URL =
         'https://script.google.com/macros/s/AKfycbwyC-jLSdfPC0Z8ThyCNbHjjraXXY2kfMmWbovX1KKZtVWLx2BrTKy6fletFizeJAkV/exec';
 
+      const params = new URLSearchParams(window.location.search);
+
       function resolveAppUrl() {
         try {
-          const params = new URLSearchParams(window.location.search);
           const candidate = String(params.get('app') || '').trim();
           if (/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(candidate)) {
             return candidate;
           }
         } catch (e) {}
         return DEFAULT_APP_URL;
+      }
+
+      function buildInitialFrameUrl() {
+        const base = resolveAppUrl();
+        const fwd = new URLSearchParams();
+        const eq = String(params.get('eq') || params.get('id') || '').trim();
+        const q = String(params.get('q') || '').trim();
+        if (eq) fwd.set('eq', eq);
+        if (q) fwd.set('q', q);
+        const qs = fwd.toString();
+        return qs ? base + '?' + qs : base;
+      }
+
+      function isAllowedAppOrigin(origin) {
+        if (!origin) return false;
+        if (origin === 'https://script.google.com') return true;
+        return /^https:\/\/([a-z0-9-]+\.)*googleusercontent\.com$/i.test(origin);
       }
 
       const APP_URL = resolveAppUrl();
@@ -10429,10 +10520,21 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       let facingMode = 'environment';
       let torchOn = false;
       let busy = false;
-      let redirected = false;
+      let overlayOpen = false;
       let offCanvas = null;
 
-      $('backLink').href = APP_URL;
+      let appFrameSource = null;
+      let appFrameOrigin = '';
+      let appFrameLoaded = false;
+      let pendingQrText = '';
+
+      const appFrame = $('appFrame');
+      appFrame.addEventListener('load', () => {
+        setTimeout(() => {
+          $('bootCover').classList.add('hidden');
+        }, 400);
+      });
+      appFrame.src = buildInitialFrameUrl();
 
       function getCanvas() {
         if (!offCanvas) {
@@ -10452,26 +10554,59 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         $('resultBanner').classList.add('hidden');
       }
 
-      function stopCamera() {
+      function isStreamLive() {
+        if (!stream) return false;
+        const tracks = stream.getVideoTracks();
+        return tracks.some((t) => t.readyState === 'live');
+      }
+
+      function stopScanLoop() {
         if (scanTimer) {
           clearTimeout(scanTimer);
           scanTimer = null;
         }
+        busy = false;
+      }
+
+      // Pause tracks without calling track.stop() so LINE keeps permission alive for the whole session.
+      function pauseCamera() {
+        stopScanLoop();
+        if (stream) {
+          const track = stream.getVideoTracks()[0];
+          if (torchOn && track && typeof track.applyConstraints === 'function') {
+            track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+          }
+          stream.getVideoTracks().forEach((t) => {
+            try { t.enabled = false; } catch (e) {}
+          });
+        }
+        torchOn = false;
+        $('torchBtn').textContent = 'ไฟฉาย';
+        const video = $('video');
+        if (video) {
+          try { video.pause(); } catch (e) {}
+        }
+      }
+
+      // Fully release hardware camera only when leaving the page or switching lenses.
+      function destroyCamera() {
+        stopScanLoop();
         if (stream) {
           stream.getTracks().forEach((t) => {
             try { t.stop(); } catch (e) {}
           });
           stream = null;
         }
-        $('video').srcObject = null;
         torchOn = false;
         $('torchBtn').textContent = 'ไฟฉาย';
         $('torchBtn').classList.add('hidden');
-        busy = false;
+        const video = $('video');
+        if (video) {
+          video.srcObject = null;
+        }
       }
 
       function showPermBox({ denied, title, desc, buttonText, showButton }) {
-        stopCamera();
         $('stage').classList.add('hidden');
         $('camControls').classList.add('hidden');
         $('switchCamBtn').classList.add('hidden');
@@ -10485,44 +10620,67 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         btn.classList.toggle('hidden', showButton === false);
       }
 
-      function handleDecoded(rawText) {
-        if (redirected) return;
-        const clean = String(rawText || '').trim();
+      function closeScannerOverlay() {
+        overlayOpen = false;
+        pauseCamera();
+        $('scannerOverlay').classList.add('hidden');
+      }
+
+      function deliverQrToApp(text) {
+        const clean = String(text || '').trim();
         if (!clean) return;
-        redirected = true;
-        stopCamera();
+        if (appFrameLoaded && appFrameSource && appFrameOrigin) {
+          appFrameSource.postMessage({ type: 'EQ_QR_SCANNED', text: clean }, appFrameOrigin);
+          return;
+        }
+        pendingQrText = clean;
+      }
+
+      function handleDecoded(rawText) {
+        const clean = String(rawText || '').trim();
+        if (!clean || !overlayOpen) return;
 
         try {
           if (navigator.vibrate) navigator.vibrate(70);
         } catch (e) {}
 
-        let eqParam = '';
-        try {
-          if (/^https?:\/\//i.test(clean)) {
-            const u = new URL(clean);
-            eqParam = String(u.searchParams.get('eq') || u.searchParams.get('id') || '').trim();
-          }
-        } catch (e) {}
-        if (!eqParam) {
-          const m = clean.match(/[?&](?:eq|id)=([^&#]+)/i);
-          if (m) {
-            try { eqParam = decodeURIComponent(m[1]).trim(); } catch (e) { eqParam = m[1].trim(); }
-          }
+        // If the embedded app is ready, deliver instantaneously and keep shell + camera alive.
+        if (appFrameSource && appFrameOrigin) {
+          closeScannerOverlay();
+          deliverQrToApp(clean);
+          return;
         }
 
-        const targetUrl = eqParam
-          ? APP_URL + '?eq=' + encodeURIComponent(eqParam)
-          : APP_URL + '?q=' + encodeURIComponent(clean);
-
+        // Otherwise keep waiting for app frame boot (very fast) and hide scanner immediately.
+        pendingQrText = clean;
         showBanner('พบ QR Code! กำลังเปิดข้อมูลครุภัณฑ์...', false);
         $('statusPill').textContent = 'กำลังเปิดข้อมูล...';
-        window.location.replace(targetUrl);
+        closeScannerOverlay();
+
+        // Fallback redirect only if app frame never establishes postMessage handshake within 6s.
+        setTimeout(() => {
+          if (!pendingQrText || appFrameSource) return;
+          const fallbackText = pendingQrText;
+          pendingQrText = '';
+          let eqParam = '';
+          try {
+            if (/^https?:\/\//i.test(fallbackText)) {
+              const u = new URL(fallbackText);
+              eqParam = String(u.searchParams.get('eq') || u.searchParams.get('id') || '').trim();
+            }
+          } catch (e) {}
+          const targetUrl = eqParam
+            ? APP_URL + '?eq=' + encodeURIComponent(eqParam)
+            : APP_URL + '?q=' + encodeURIComponent(fallbackText);
+          appFrame.src = targetUrl;
+        }, 6000);
       }
 
       function scheduleScanTick() {
-        if (!stream || redirected) return;
+        stopScanLoop();
+        if (!overlayOpen || !isStreamLive()) return;
         scanTimer = setTimeout(async () => {
-          if (!stream || redirected) return;
+          if (!overlayOpen || !isStreamLive()) return;
           const video = $('video');
           if (!busy && video.readyState >= 2 && video.videoWidth > 0) {
             busy = true;
@@ -10568,8 +10726,66 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         }, 160);
       }
 
-      async function startCamera() {
-        stopCamera();
+      async function updateCameraControls() {
+        if (!stream) return;
+        const track = stream.getVideoTracks()[0];
+        let showControls = false;
+
+        if (track && typeof track.getCapabilities === 'function') {
+          try {
+            const caps = track.getCapabilities();
+            if (caps && caps.torch) {
+              $('torchBtn').classList.remove('hidden');
+              showControls = true;
+            }
+          } catch (e) {}
+        }
+
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const cams = devices.filter((d) => d.kind === 'videoinput');
+            if (cams.length >= 2) {
+              $('switchCamBtn').classList.remove('hidden');
+              showControls = true;
+            } else {
+              $('switchCamBtn').classList.add('hidden');
+            }
+          } catch (e) {}
+        }
+
+        $('camControls').classList.toggle('hidden', !showControls);
+      }
+
+      async function resumeExistingCamera() {
+        if (!isStreamLive()) return false;
+        hideBanner();
+        $('permBox').classList.add('hidden');
+        $('stage').classList.remove('hidden');
+        stream.getVideoTracks().forEach((t) => {
+          try { t.enabled = true; } catch (e) {}
+        });
+        const video = $('video');
+        if (video.srcObject !== stream) {
+          video.srcObject = stream;
+        }
+        try {
+          await video.play();
+        } catch (e) {
+          return false;
+        }
+        $('statusPill').textContent = 'ส่องกล้องไปที่ QR Code...';
+        await updateCameraControls();
+        scheduleScanTick();
+        return true;
+      }
+
+      async function startCamera(forceFresh) {
+        if (!forceFresh && (await resumeExistingCamera())) {
+          return;
+        }
+
+        destroyCamera();
         hideBanner();
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -10602,38 +10818,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           }
 
           stream = newStream;
+          if (!overlayOpen) {
+            pauseCamera();
+            return;
+          }
+
           const video = $('video');
           video.srcObject = stream;
           await video.play();
           $('statusPill').textContent = 'ส่องกล้องไปที่ QR Code...';
-
-          const track = stream.getVideoTracks()[0];
-          let showControls = false;
-
-          if (track && typeof track.getCapabilities === 'function') {
-            try {
-              const caps = track.getCapabilities();
-              if (caps && caps.torch) {
-                $('torchBtn').classList.remove('hidden');
-                showControls = true;
-              }
-            } catch (e) {}
-          }
-
-          if (navigator.mediaDevices.enumerateDevices) {
-            try {
-              const devices = await navigator.mediaDevices.enumerateDevices();
-              const cams = devices.filter((d) => d.kind === 'videoinput');
-              if (cams.length >= 2) {
-                $('switchCamBtn').classList.remove('hidden');
-                showControls = true;
-              } else {
-                $('switchCamBtn').classList.add('hidden');
-              }
-            } catch (e) {}
-          }
-
-          $('camControls').classList.toggle('hidden', !showControls);
+          await updateCameraControls();
           scheduleScanTick();
         } catch (err) {
           const name = String((err && err.name) || '');
@@ -10657,7 +10851,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
             showPermBox({
               denied: name === 'NotAllowedError',
               title: 'ยังไม่ได้รับอนุญาตให้เข้าถึงกล้อง',
-              desc: 'กดปุ่มด้านล่างเพื่อขออนุญาตเปิดกล้อง (หากเคยกดบล็อกไว้ กรุณาเปิดสิทธิ์กล้องในการตั้งค่าเบราว์เซอร์ข้างแถบ URL แล้วกดลองอีกครั้ง)',
+              desc: 'กดปุ่มด้านล่างเพื่ออนุญาตเปิดกล้อง (ขออนุญาตเพียงครั้งแรกครั้งเดียวต่อการเปิดระบบ)',
               buttonText: 'อนุญาตและเปิดกล้อง',
               showButton: true
             });
@@ -10665,7 +10859,16 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         }
       }
 
-      async function checkPermissionAndBoot() {
+      async function openScannerOverlay() {
+        overlayOpen = true;
+        hideBanner();
+        $('scannerOverlay').classList.remove('hidden');
+
+        // Fast path: reuse existing live stream with zero permission prompt.
+        if (await resumeExistingCamera()) {
+          return;
+        }
+
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showPermBox({
             denied: true,
@@ -10680,19 +10883,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           try {
             const perm = await navigator.permissions.query({ name: 'camera' });
             perm.onchange = () => {
-              if (!redirected && perm.state === 'granted' && !stream) {
-                startCamera();
+              if (overlayOpen && perm.state === 'granted' && !isStreamLive()) {
+                startCamera(true);
               }
             };
             if (perm.state === 'granted') {
-              startCamera();
+              startCamera(true);
               return;
             }
             if (perm.state === 'prompt') {
               showPermBox({
                 denied: false,
                 title: 'ยังไม่ได้อนุญาตการเข้าถึงกล้อง',
-                desc: 'กดปุ่มด้านล่างเพื่อให้เบราว์เซอร์ขออนุญาตเปิดกล้องสำหรับสแกน QR Code',
+                desc: 'กดปุ่มด้านล่างเพื่ออนุญาตใช้กล้อง (ขออนุญาตเพียงครั้งแรกครั้งเดียว เมื่อกลับมาสแกนใหม่จะเปิดได้ทันที)',
                 buttonText: 'อนุญาตและเปิดกล้อง',
                 showButton: true
               });
@@ -10702,7 +10905,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
               showPermBox({
                 denied: true,
                 title: 'สิทธิ์การเข้าถึงกล้องถูกปิดไว้',
-                desc: 'กรุณาเปิดสิทธิ์กล้องในการตั้งค่าเบราว์เซอร์ (ไอคอนรูปกุญแจ/ตั้งค่าข้างแถบ URL) แล้วกดลองอีกครั้ง หรือใช้ปุ่มถ่ายรูป QR Code ด้านล่างแทน',
+                desc: 'กรุณาเปิดสิทธิ์กล้องในการตั้งค่าเบราว์เซอร์แล้วกดลองอีกครั้ง หรือใช้ปุ่มถ่ายรูป QR Code ด้านล่างแทน',
                 buttonText: 'ลองเปิดกล้องอีกครั้ง',
                 showButton: true
               });
@@ -10711,7 +10914,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
           } catch (e) {}
         }
 
-        startCamera();
+        startCamera(true);
       }
 
       function decodePass(ctx, w, h) {
@@ -10769,10 +10972,43 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         return '';
       }
 
-      $('requestPermBtn').addEventListener('click', startCamera);
+      // Two-way postMessage bridge with Google Apps Script iframe
+      window.addEventListener('message', (event) => {
+        if (!isAllowedAppOrigin(event.origin)) return;
+        const data = event.data;
+        if (!data || typeof data !== 'object') return;
+
+        if (data.type === 'EQ_APP_READY') {
+          appFrameSource = event.source;
+          appFrameOrigin = event.origin;
+          $('bootCover').classList.add('hidden');
+          try {
+            appFrameSource.postMessage({ type: 'EQ_HOST_READY' }, appFrameOrigin);
+          } catch (e) {}
+          if (data.phase === 'loaded') {
+            appFrameLoaded = true;
+            if (pendingQrText) {
+              const queued = pendingQrText;
+              pendingQrText = '';
+              deliverQrToApp(queued);
+            }
+          }
+          return;
+        }
+
+        if (data.type === 'EQ_OPEN_QR_SCANNER') {
+          appFrameSource = event.source;
+          appFrameOrigin = event.origin;
+          appFrameLoaded = true;
+          openScannerOverlay();
+        }
+      });
+
+      $('closeScannerBtn').addEventListener('click', closeScannerOverlay);
+      $('requestPermBtn').addEventListener('click', () => startCamera(true));
       $('switchCamBtn').addEventListener('click', () => {
         facingMode = facingMode === 'environment' ? 'user' : 'environment';
-        startCamera();
+        startCamera(true);
       });
       $('torchBtn').addEventListener('click', async () => {
         if (!stream) return;
@@ -10816,10 +11052,19 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         }
       });
 
-      window.addEventListener('pagehide', stopCamera);
-      window.addEventListener('beforeunload', stopCamera);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && overlayOpen && !isStreamLive()) {
+          startCamera(true);
+        }
+      });
+      window.addEventListener('pagehide', destroyCamera);
+      window.addEventListener('beforeunload', destroyCamera);
 
-      document.addEventListener('DOMContentLoaded', checkPermissionAndBoot);
+      document.addEventListener('DOMContentLoaded', () => {
+        if (params.get('scan') === '1') {
+          openScannerOverlay();
+        }
+      });
     })();
   </script>
 </body>
